@@ -20,17 +20,17 @@ let kSyntheticMarkerValue: Int64 = 0x5353_5749_5045
 /// Private CGEventField carrying the number of touches active in a gesture event.
 private let kTouchCountField = CGEventField(rawValue: 134)!
 
-/// Minimum accumulated horizontal delta (points) required to fire a swipe.
+/// Minimum accumulated delta (normalized points) required to fire a swipe.
 private let kSwipeDeltaThreshold: Double = 0.06
 
-/// Dominance of x-axis over y-axis for trigger
-private let kSwipeDeltaXDominance: Double = 1.35
+/// Dominance of the primary axis over the secondary axis for trigger.
+private let kSwipeDeltaDominance: Double = 1.35
 
 final class SwipeGestureMonitor {
     /// Parameters: (direction, fingerCount)
     var onSwipe: ((SwipeDirection, Int) -> Void)?
 
-    /// Invert swipe direction
+    /// Invert horizontal swipe direction
     var flipSwipeDirection: Bool = false
 
     /// When true, the same direction can fire multiple times within a single gesture.
@@ -170,19 +170,30 @@ final class SwipeGestureMonitor {
         state.accumulatedDeltaX += dx
         state.accumulatedDeltaY += dy
 
-        guard abs(state.accumulatedDeltaX) > abs(state.accumulatedDeltaY) * kSwipeDeltaXDominance,
-            abs(state.accumulatedDeltaX) >= kSwipeDeltaThreshold
-        else { return }
+        let absX = abs(state.accumulatedDeltaX)
+        let absY = abs(state.accumulatedDeltaY)
+        let isHorizontal = absX > absY * kSwipeDeltaDominance && absX >= kSwipeDeltaThreshold
+        let isVertical = absY > absX * kSwipeDeltaDominance && absY >= kSwipeDeltaThreshold
+        guard isHorizontal || isVertical else { return }
 
-        let rawDirection: SwipeDirection = state.accumulatedDeltaX > 0 ? .right : .left
-        let direction = flipSwipeDirection ? rawDirection.opposite : rawDirection
+        // NSTouch normalizedPosition: (0,0) bottom-left → (1,1) top-right.
+        let rawDirection: SwipeDirection =
+            isHorizontal
+            ? (state.accumulatedDeltaX > 0 ? .right : .left)
+            : (state.accumulatedDeltaY > 0 ? .up : .down)
+        let direction =
+            rawDirection.isHorizontal && flipSwipeDirection
+            ? rawDirection.opposite
+            : rawDirection
 
+        let frameDelta = isHorizontal ? abs(dx) : abs(dy)
         if direction == state.lastFiredDirection {
-            state.postFireAccumulator += abs(dx)
+            state.postFireAccumulator += frameDelta
             guard allowSameDirectionRepeat,
                 state.postFireAccumulator >= sameDirectionRepeatSensitivity
             else {
                 state.accumulatedDeltaX = 0
+                state.accumulatedDeltaY = 0
                 return
             }
         }
@@ -190,6 +201,7 @@ final class SwipeGestureMonitor {
         state.lastFiredDirection = direction
         state.postFireAccumulator = 0
         state.accumulatedDeltaX = 0
+        state.accumulatedDeltaY = 0
 
         // Defer the action so the event-tap callback can return immediately.
         let onSwipe = onSwipe

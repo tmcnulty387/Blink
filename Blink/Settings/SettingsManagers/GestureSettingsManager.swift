@@ -33,6 +33,9 @@ final class GestureSettingsManager {
     var sameDirectionRepeatSensitivity: Double = defaultSameDirectionRepeatSensitivity
     static let defaultSameDirectionRepeatSensitivity: Double = 0.06
 
+    @DefaultsKey(userDefaultsKey: "settings.scratchpad")
+    var scratchpad: Bool = false
+
     init(appState: AppState) {
         self.appState = appState
 
@@ -100,7 +103,9 @@ final class GestureSettingsManager {
         monitor.sameDirectionRepeatSensitivity = sameDirectionRepeatSensitivity
         monitor.flipSwipeDirection = flipSwipeDirection
 
-        let anyEnabled = bindingsEnabled && gestures.contains { $0.action != nil }
+        let anyEnabled =
+            bindingsEnabled
+            && (scratchpad || gestures.contains { $0.action != nil })
         anyEnabled ? monitor.startMonitoring() : monitor.stopMonitoring()
 
         let shouldSuppressSystemSwipes = bindingsEnabled && disableSystemSwipeGestures
@@ -126,6 +131,12 @@ final class GestureSettingsManager {
 
     private func handleSwipe(direction: SwipeDirection, fingerCount: Int) {
         guard let appState else { return }
+
+        if scratchpad, direction == .down, fingerCount == 3 {
+            appState.spaceSwitcher.triggerScratchpad()
+            return
+        }
+
         let id = SwipeGestureID(direction: direction, fingerCount: fingerCount)
         guard let gesture = gesture(withID: id), let action = gesture.action else { return }
         action.execute(appState: appState)

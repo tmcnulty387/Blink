@@ -32,6 +32,10 @@ struct GestureSettingsPane: View {
                     sameDirectionRepeatSensitivity
                 }
             }
+
+            BlinkSection("Scratchpad") {
+                scratchpad
+            }
         }
     }
 
@@ -111,5 +115,17 @@ struct GestureSettingsPane: View {
         .annotation(
             "How much additional travel is required before the same direction fires again",
             spacing: 3)
+    }
+
+    @ViewBuilder
+    private var scratchpad: some View {
+        @Bindable var manager = manager
+        Toggle(isOn: $manager.scratchpad) {
+            HStack {
+                Text("Scratchpad")
+                BetaBadge()
+            }
+        }
+        .annotation("Switch between last space and previous space using 3-finger swipe down")
     }
 }

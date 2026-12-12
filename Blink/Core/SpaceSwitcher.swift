@@ -219,6 +219,10 @@ final class SpaceSwitcher {
         )
     )
 
+    /// Space to return to after leaving the scratchpad (last indexed) space.
+    @ObservationIgnored
+    private var scratchpadReturnSpaceID: UInt64?
+
     init(appState: AppState) {
         self.appState = appState
 
@@ -249,13 +253,21 @@ final class SpaceSwitcher {
     // MARK: - Public interface
 
     @discardableResult
-    func switchLeft() -> Bool { submitStep(.left) }
+    func switchLeft() -> Bool {
+        invalidateScratchpad()
+        return submitStep(.left)
+    }
 
     @discardableResult
-    func switchRight() -> Bool { submitStep(.right) }
+    func switchRight() -> Bool {
+        invalidateScratchpad()
+        return submitStep(.right)
+    }
 
     @discardableResult
     func switchToIndex(_ index: Int) -> Bool {
+        invalidateScratchpad()
+
         guard
             let context = freshActionContext(),
             context.topology.spaceIDs.indices.contains(index)
@@ -285,6 +297,54 @@ final class SpaceSwitcher {
             context: context,
             baseVelocity: instantGestureVelocity
         )
+    }
+
+    /// Toggles between the last indexed space (scratchpad) and the space you came from.
+    /// Leaving the scratchpad by any other Blink switch clears the return target.
+    @discardableResult
+    func triggerScratchpad() -> Bool {
+        if let returnSpaceID = scratchpadReturnSpaceID {
+            scratchpadReturnSpaceID = nil
+
+            guard
+                let context = freshActionContext(),
+                context.topology.spaceIDs.contains(returnSpaceID)
+            else {
+                return false
+            }
+
+            return switchCoordinator.submitTarget(
+                returnSpaceID,
+                context: context,
+                baseVelocity: instantGestureVelocity
+            )
+        }
+
+        guard let context = freshActionContext() else {
+            return false
+        }
+
+        let topology = context.topology
+        guard let scratchpadSpaceID = topology.spaceIDs.last else {
+            return false
+        }
+
+        let currentSpaceID = topology.currentSpaceID
+        guard scratchpadSpaceID != currentSpaceID else {
+            return false
+        }
+
+        scratchpadReturnSpaceID = currentSpaceID
+
+        let submitted = switchCoordinator.submitTarget(
+            scratchpadSpaceID,
+            context: context,
+            baseVelocity: instantGestureVelocity
+        )
+        if !submitted {
+            scratchpadReturnSpaceID = nil
+        }
+        return submitted
     }
 
     func canMoveLeft() -> Bool { canMove(.left) }
@@ -398,7 +458,32 @@ final class SpaceSwitcher {
             reason: reason
         )
 
+        if reason == .activeSpaceChanged {
+            reconcileScratchpad(with: newSnapshot)
+        }
+
         return newSnapshot
+    }
+
+    private func invalidateScratchpad() {
+        scratchpadReturnSpaceID = nil
+    }
+
+    /// Clears scratchpad return state if the user left the last indexed space
+    /// without using ``triggerScratchpad()``.
+    private func reconcileScratchpad(with snapshot: SpaceSnapshot) {
+        guard
+            scratchpadReturnSpaceID != nil,
+            let topology = actionTopology(in: snapshot)
+        else {
+            return
+        }
+
+        if topology.currentSpaceID == topology.spaceIDs.last {
+            return
+        }
+
+        scratchpadReturnSpaceID = nil
     }
 
     private func topology(
