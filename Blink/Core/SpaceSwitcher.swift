@@ -72,12 +72,13 @@ private struct CGSSymbols {
 // of the synthetic Dock swipe trace. The values are stable across many
 // macOS releases.
 
-private enum GestureField {
+enum GestureField {
     static let eventType = CGEventField(rawValue: 55)!
     static let hidType = CGEventField(rawValue: 110)!
     static let scrollY = CGEventField(rawValue: 119)!
     static let swipeMotion = CGEventField(rawValue: 123)!
     static let swipeProgress = CGEventField(rawValue: 124)!
+    static let swipePositionX = CGEventField(rawValue: 125)!
     static let velocityX = CGEventField(rawValue: 129)!
     static let velocityY = CGEventField(rawValue: 130)!
     static let phase = CGEventField(rawValue: 132)!
@@ -987,9 +988,63 @@ final class SpaceSwitcher {
     ) -> Bool {
         let velocity = velocity ?? instantGestureVelocity
 
+        if #available(macOS 27.0, *) {
+            return postMacOS27DockSwipe(direction, velocity: velocity)
+        }
+
         return postDockSwipe(phase: Phase.began, direction: direction, velocity: velocity)
             && postDockSwipe(phase: Phase.changed, direction: direction, velocity: velocity)
             && postDockSwipe(phase: Phase.ended, direction: direction, velocity: velocity)
+    }
+
+    private func postMacOS27DockSwipe(_ direction: Direction, velocity: Double) -> Bool {
+        let naturalScrolling = CFPreferencesCopyAppValue(
+            "com.apple.swipescrolldirection" as CFString, kCFPreferencesAnyApplication
+        ) as? Bool ?? true
+        // Dock interprets negative progress as moving right with Natural scrolling enabled.
+        let sign: Double = (direction == .right) == naturalScrolling ? -1 : 1
+        let positionX = 0.1
+
+        var sequence: [(dock: CGEvent, companion: CGEvent)] = []
+        for phase in [Phase.began, Phase.changed, Phase.ended] {
+            let isEnding = phase == Phase.ended
+            // Give WindowServer some travel at commit so the destination can draw.
+            let progress = sign * (isEnding ? 0.1 : 0.0001)
+            let velocityX = isEnding ? sign * min(velocity, 9_999) : 0
+
+            guard let dock = CGEvent(source: nil), let companion = CGEvent(source: nil) else {
+                return false
+            }
+
+            dock.setIntegerValueField(GestureField.eventType, value: EventType.dockControl)
+            dock.setIntegerValueField(GestureField.hidType, value: kDockSwipeHIDType)
+            dock.setIntegerValueField(GestureField.phase, value: phase)
+            dock.setIntegerValueField(GestureField.swipeMotion, value: Motion.horizontal)
+            dock.setDoubleValueField(GestureField.swipeProgress, value: progress)
+            dock.setDoubleValueField(GestureField.swipePositionX, value: positionX)
+            dock.setDoubleValueField(GestureField.velocityX, value: velocityX)
+
+            guard let augmented = DockSwipeHIDPayload.attach(
+                to: dock, phase: UInt8(phase), positionX: positionX,
+                progress: progress, velocityX: velocityX
+            ) else {
+                Logger.spaceSwitcher.error("Could not encode macOS 27 Dock swipe phase \(phase)")
+                return false
+            }
+
+            // Serialization clears user data, so tag the reconstructed event.
+            augmented.setIntegerValueField(kSyntheticMarkerField, value: kSyntheticMarkerValue)
+            companion.setIntegerValueField(GestureField.eventType, value: EventType.gesture)
+            companion.setIntegerValueField(kSyntheticMarkerField, value: kSyntheticMarkerValue)
+            sequence.append((augmented, companion))
+        }
+
+        // Build every phase first to avoid leaving Dock in a half-finished transition.
+        for pair in sequence {
+            pair.dock.post(tap: .cgSessionEventTap)
+            pair.companion.post(tap: .cgSessionEventTap)
+        }
+        return true
     }
 
     @discardableResult

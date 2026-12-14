@@ -8,10 +8,6 @@
 import CoreGraphics
 
 private let kDockControlEventType = CGEventType(rawValue: 30)!
-private let kGestureHIDTypeField = CGEventField(rawValue: 110)!
-private let kGestureSwipeMotionField = CGEventField(rawValue: 123)!
-private let kGesturePhaseField = CGEventField(rawValue: 132)!
-
 private let kDockSwipeHIDType: Int64 = 23
 private let kHorizontalGestureMotion: Int64 = 1
 
@@ -90,7 +86,7 @@ final class SystemSwipeSuppressor {
             return event
         }
 
-        let phase = event.getIntegerValueField(kGesturePhaseField)
+        let phase = event.getIntegerValueField(GestureField.phase)
 
         switch phase {
         case kGesturePhaseBegan:
@@ -101,8 +97,16 @@ final class SystemSwipeSuppressor {
 
         case kGesturePhaseEnded, kGesturePhaseCancelled:
             let isBypassing = bypassingNativeSwipe
+            let wasSuppressing = suppressingNativeSwipe
             bypassingNativeSwipe = false
             suppressingNativeSwipe = false
+            if #available(macOS 27.0, *), wasSuppressing, phase == kGesturePhaseEnded {
+                // Dock needs the native end phase to close its gesture state.
+                event.setDoubleValueField(GestureField.swipeProgress, value: 0)
+                event.setDoubleValueField(GestureField.velocityX, value: 0)
+                event.setDoubleValueField(GestureField.velocityY, value: 0)
+                return event
+            }
             return isBypassing ? event : nil
 
         default:
@@ -114,11 +118,11 @@ final class SystemSwipeSuppressor {
     }
 
     private func isHorizontalDockSwipe(_ event: CGEvent) -> Bool {
-        guard event.getIntegerValueField(kGestureHIDTypeField) == kDockSwipeHIDType else {
+        guard event.getIntegerValueField(GestureField.hidType) == kDockSwipeHIDType else {
             return false
         }
 
-        return event.getIntegerValueField(kGestureSwipeMotionField) == kHorizontalGestureMotion
+        return event.getIntegerValueField(GestureField.swipeMotion) == kHorizontalGestureMotion
     }
 
     private func isSyntheticOrAppPosted(_ event: CGEvent) -> Bool {

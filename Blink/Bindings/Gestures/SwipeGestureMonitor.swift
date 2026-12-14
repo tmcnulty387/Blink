@@ -9,9 +9,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// CGEventField rawValue carrying the synthetic-gesture sentinel.
-/// Must match kSyntheticMarkerField in SpaceSwitcher.swift.
-let kSyntheticMarkerField = CGEventField(rawValue: 200)!
+/// The public user-data field survives posting through the session event tap.
+let kSyntheticMarkerField = CGEventField.eventSourceUserData
 
 /// Sentinel value written by SpaceSwitcher onto every synthetic CGEvent.
 /// ASCII 'SSWIPE' = 0x535357495045.
