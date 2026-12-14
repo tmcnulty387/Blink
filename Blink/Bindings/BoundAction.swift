@@ -8,12 +8,13 @@
 import Foundation
 
 enum BoundAction: String, Codable, CaseIterable {
-    case left, right, lastSpace
+    case left, right, lastSpace, moveFullscreenSpace
     case space1, space2, space3, space4, space5
     case space6, space7, space8, space9, space10
 
     var displayName: String {
         switch self {
+        case .moveFullscreenSpace: return "Move Full-Screen Space to Other Display"
         case .left: return "Switch Left"
         case .right: return "Switch Right"
         case .lastSpace: return "Last Space"
@@ -34,6 +35,7 @@ enum BoundAction: String, Codable, CaseIterable {
         let switcher = appState.spaceSwitcher
 
         switch self {
+        case .moveFullscreenSpace: switcher.moveFullscreenSpace()
         case .left: switcher.switchLeft()
         case .right: switcher.switchRight()
         case .lastSpace: switcher.switchToLastSpace()
@@ -56,6 +58,7 @@ extension BoundAction {
         let swipeModifiers: Modifiers = [.control]
         let jumpModifiers: Modifiers = [.control, .option]
         switch self {
+        case .moveFullscreenSpace: return .init(key: .m, modifiers: [.control, .option, .command])
         case .left: return .init(key: .leftArrow, modifiers: swipeModifiers)
         case .right: return .init(key: .rightArrow, modifiers: swipeModifiers)
         case .lastSpace: return .init(key: .grave, modifiers: jumpModifiers)

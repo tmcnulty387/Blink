@@ -120,7 +120,7 @@ struct SpaceInfo: Equatable {
     let frontmostBundleID: String?
 
     var isNormalDesktopSpace: Bool { currentSpaceType == 0 }
-    var isFullscreenSpace: Bool { currentSpaceType == 2 }
+    var isFullscreenSpace: Bool { currentSpaceType == 4 }
 
     var isKnownStandardSpace: Bool {
         isNormalDesktopSpace || isFullscreenSpace
@@ -173,6 +173,7 @@ final class SpaceSwitcher {
 
     private let symbols: CGSSymbols?
 
+    @ObservationIgnored private var movingFullscreenSpace = false
     private var snapshot: SpaceSnapshot?
 
     private var spaceObserver: NSObjectProtocol?
@@ -285,6 +286,45 @@ final class SpaceSwitcher {
             context: context,
             baseVelocity: instantGestureVelocity
         )
+    }
+
+    func moveFullscreenSpace() {
+        guard !movingFullscreenSpace, let snapshot = loadSpaceSnapshot(),
+            snapshot.spaceInfoByDisplay.count == 2,
+            let sourceID = snapshot.menuBarDisplayIdentifier,
+            let source = snapshot.spaceInfoByDisplay[sourceID],
+            source.isFullscreenSpace,
+            let spaceID = source.currentSpaceID,
+            let targetID = snapshot.spaceInfoByDisplay.keys.first(where: { $0 != sourceID }),
+            let target = snapshot.spaceInfoByDisplay[targetID],
+            let sourceBounds = displayBounds(for: sourceID),
+            let targetBounds = displayBounds(for: targetID)
+        else {
+            NSSound.beep()
+            return
+        }
+
+        movingFullscreenSpace = true
+        Task { @MainActor in
+            defer {
+                movingFullscreenSpace = false
+                refreshSpaceInfo()
+            }
+            let moved = await FullscreenSpaceTransfer.run(
+                source: sourceBounds, target: targetBounds, index: source.currentIndex,
+                sourceCount: source.spaceCount, targetCount: target.spaceCount,
+                canDrag: {
+                    let displays = self.loadSpaceSnapshot()?.spaceInfoByDisplay
+                    return displays?[sourceID]?.spaceIDs == source.spaceIDs
+                        && displays?[sourceID]?.currentSpaceID == spaceID
+                        && displays?[targetID]?.spaceIDs == target.spaceIDs
+                },
+                didMove: {
+                    self.loadSpaceSnapshot()?.spaceInfoByDisplay[targetID]?.spaceIDs.contains(spaceID) == true
+                }
+            )
+            if !moved { NSSound.beep() }
+        }
     }
 
     func canMoveLeft() -> Bool { canMove(.left) }

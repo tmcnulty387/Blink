@@ -22,6 +22,7 @@ struct HotkeysSettingsPane: View {
             BlinkSection("Change Spaces") {
                 hotkeyRecorder(forAction: .left)
                 hotkeyRecorder(forAction: .right)
+                hotkeyRecorder(forAction: .moveFullscreenSpace)
             }
             BlinkSection("Jump to") {
                 hotkeyRecorder(forAction: .lastSpace)
