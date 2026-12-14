@@ -102,13 +102,14 @@ struct DockEventPayloadTests {
     }
 
     @Test(
-        "Final macOS 27 events contain horizontal motion, ordered phases and bounded velocity",
-        arguments: [0.0, 1.0, 80.25, -80.25, 2_000.0, 999_999.0, .infinity, .nan]
+        "macOS 27 events respect Natural scrolling and preserve motion, phase order and bounded velocity",
+        arguments: [0.0, 1.0, 80.25, -80.25, 2_000.0, 999_999.0, .infinity, .nan], [true, false]
     )
-    func productionEvents(velocity: Double) throws {
-        let transport = DockSwipeTransport(backend: .serialized)
+    func productionEvents(velocity: Double, naturalScrolling: Bool) throws {
+        let transport = DockSwipeTransport(backend: .serialized, naturalScrollingEnabled: { naturalScrolling })
+        let rightSign: Int32 = naturalScrolling ? -1 : 1
         for direction in [SpaceSwitchCoordinator.Direction.left, .right] {
-            let sign: Int32 = direction == .right ? -1 : 1
+            let sign = direction == .right ? rightSign : -rightSign
             for mode in [SpaceSwitchCoordinator.GestureMode.instant, .missionControl] {
                 let gesture = try #require(
                     transport.prepare(mode: mode, direction: direction, velocity: velocity)

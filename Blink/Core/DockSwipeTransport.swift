@@ -54,16 +54,21 @@ final class DockSwipeTransport {
     private static let serializedProgress = 0.000016
 
     private let backend: Backend
+    private let naturalScrollingEnabled: () -> Bool
     private var sessionTap: (any DockSwipeSessionConnection)?
     private let makeSessionConnection: @MainActor () -> any DockSwipeSessionConnection
     private let postGesture: @MainActor (PreparedGesture) -> Void
 
     init(
         backend: Backend = .current,
+        naturalScrollingEnabled: @escaping () -> Bool = {
+            UserDefaults.standard.object(forKey: "com.apple.swipescrolldirection") as? Bool ?? true
+        },
         makeSessionConnection: (@MainActor () -> any DockSwipeSessionConnection)? = nil,
         postGesture: (@MainActor (PreparedGesture) -> Void)? = nil
     ) {
         self.backend = backend
+        self.naturalScrollingEnabled = naturalScrollingEnabled
         self.makeSessionConnection = makeSessionConnection ?? {
             EventTap(
                 label: "DockSwipeTransport", options: .listenOnly,
@@ -131,7 +136,8 @@ final class DockSwipeTransport {
     ) -> PreparedGesture? {
         // Based on ISS bf32cf9. Field 119 clears horizontal motion on macOS 27.
         // Reconstructed events must remain immutable.
-        let sign = direction == .right ? -1.0 : 1.0
+        // With Natural scrolling enabled, negative progress moves right.
+        let sign = (direction == .right) == naturalScrollingEnabled() ? -1.0 : 1.0
         let speed = velocity.isFinite
             ? min(max(abs(velocity), 1), Self.serializedVelocityCeiling)
             : Self.serializedVelocityCeiling
